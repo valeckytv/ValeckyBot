@@ -8,7 +8,7 @@ import { supportsPrefixExecution, executePrefixCommand, resolvePrefixAccessKey }
 import { resolveCommandAlias, resolveSubcommandAlias } from '../config/commands/commandAliases.js';
 import { getPrefixRestriction } from '../config/commands/prefixRestrictions.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
-import { getCommandPrefix, getBotMessage, isBotOwner, isCommandCategoryEnabled, isMaintenanceMode } from '../config/bot.js';
+import { getCommandPrefix, getBotMessage, isBotOwner, isCommandCategoryEnabled, isMaintenanceMode, botConfig, canEarnXp, rollMessageXp, getXpBoostPercent } from '../config/bot.js';
 import { enforceAbuseProtection, formatCooldownDuration } from '../utils/abuseProtection.js';
 import { createEmbed } from '../utils/embeds.js';
 import { isCommandEnabled } from '../services/commandAccessService.js';
@@ -219,7 +219,11 @@ async function handleLeveling(message, client) {
 
     const userData = await getUserLevelData(client, message.guild.id, message.author.id);
 
-    const cooldownTime = levelingConfig.xpCooldown || 60;
+    const messageXpCfg = botConfig.leveling.messageXp;
+    if (!messageXpCfg.enabled) return;
+    if (message.member && !canEarnXp(message.member, message.channel)) return;
+
+    const cooldownTime = messageXpCfg.cooldown ?? levelingConfig.xpCooldown ?? 60;
     const now = Date.now();
     const timeSinceLastMessage = now - (userData.lastMessage || 0);
 
@@ -227,15 +231,12 @@ async function handleLeveling(message, client) {
       return;
     }
 
-    const minXP = levelingConfig.xpRange?.min || levelingConfig.xpPerMessage?.min || 15;
-    const maxXP = levelingConfig.xpRange?.max || levelingConfig.xpPerMessage?.max || 25;
-
-    const safeMinXP = Math.max(1, minXP);
-    const safeMaxXP = Math.max(safeMinXP, maxXP);
-
-    const xpToGive = Math.floor(Math.random() * (safeMaxXP - safeMinXP + 1)) + safeMinXP;
-
-    let finalXP = xpToGive;
+    // XP range from bot.js → leveling.messageXp, plus role/channel/effort boosters
+    let finalXP = Math.max(1, rollMessageXp(message.content));
+    const boostPercent = message.member ? getXpBoostPercent(message.member, message.channel, message) : 0;
+    if (boostPercent > 0) {
+      finalXP = Math.floor(finalXP * (1 + boostPercent / 100));
+    }
     if (levelingConfig.xpMultiplier && levelingConfig.xpMultiplier > 1) {
       finalXP = Math.floor(finalXP * levelingConfig.xpMultiplier);
     }

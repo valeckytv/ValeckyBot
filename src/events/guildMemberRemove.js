@@ -138,8 +138,10 @@ export default {
         }
 
         try {
-            await deleteUserLevelData(member.client, guild.id, user.id);
-            logger.debug(`Removed leveling data for user ${user.id} in guild ${guild.id}`);
+            if (botConfig.leveling?.leaderboard?.autoResetOnLeave) {
+                await deleteUserLevelData(member.client, guild.id, user.id);
+                logger.debug(`Removed leveling data for user ${user.id} in guild ${guild.id}`);
+            }
         } catch (error) {
             logger.debug('Error handling leveling data on member leave:', error);
         }

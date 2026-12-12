@@ -6,6 +6,7 @@ import { getGuildConfig, setGuildConfig } from '../config/guildConfig.js';
 import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
 import { addXp } from './xpSystem.js';
 import { getUserLevelKey } from '../../utils/database/keys.js';
+import { getXpForLevel as getConfiguredXpForLevel } from '../../config/bot.js';
 
 const BASE_XP = 100;
 const XP_MULTIPLIER = 1.5;
@@ -20,7 +21,8 @@ export function getXpForLevel(level) {
       'The level must be a valid number.'
     );
   }
-  return 5 * Math.pow(level, 2) + 50 * level + 50;
+  // Curve + multiplier come from src/config/bot.js → leveling.formula
+  return getConfiguredXpForLevel(level);
 }
 
 export function getLevelFromXp(xp) {

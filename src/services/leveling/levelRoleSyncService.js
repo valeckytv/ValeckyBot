@@ -1,5 +1,6 @@
 import { logger } from '../../utils/logger.js';
-import { getLevelingConfig, getUserLevelData, saveLevelingConfig } from './leveling.js';
+import { getLevelingConfig, getUserLevelData, saveLevelingConfig, saveUserLevelData, calculateTotalXp } from './leveling.js';
+import { botConfig, resolveRole, syncLevelRoles } from '../../config/bot.js';
 
 import { getUserLevelPrefix } from '../../utils/database/keys.js';
 
@@ -33,12 +34,59 @@ async function tryAwardRole(member, roleId, level) {
     return true;
 }
 
+/**
+ * Sync bot.js level roles with levels for every member:
+ * 1. Someone who already has a level role (e.g. "Ram (LVL 10)" from Arcane) but a lower
+ *    bot level is raised to that level, so nobody loses progress.
+ * 2. Then each member gets exactly the reward role for their level (old ones removed).
+ */
+async function syncConfigLevelRoles(client, guild, summary) {
+    const rewards = (botConfig.leveling?.roleRewards?.rewards || [])
+        .map((r) => ({ level: r.level, role: resolveRole(guild, r.role) }))
+        .filter((r) => r.role);
+    if (rewards.length === 0) {
+        logger.warn(`No bot.js level roles found in guild ${guild.id} (check the role names in src/config/bot.js)`);
+        return;
+    }
+
+    const members = await guild.members.fetch().catch(() => null);
+    if (!members) return;
+
+    for (const member of members.values()) {
+        if (member.user.bot) continue;
+        try {
+            const data = await getUserLevelData(client, guild.id, member.id);
+            const heldLevel = Math.max(
+                0,
+                ...rewards.filter((r) => member.roles.cache.has(r.role.id)).map((r) => r.level),
+            );
+
+            if (heldLevel > data.level) {
+                data.level = heldLevel;
+                data.xp = 0;
+                data.totalXp = calculateTotalXp(heldLevel, 0);
+                await saveUserLevelData(client, guild.id, member.id, data);
+                summary.levelsRaised += 1;
+            }
+
+            if (data.level > 0 || heldLevel > 0) {
+                const added = await syncLevelRoles(member, data.level);
+                if (added) summary.rolesReAwarded += 1;
+            }
+        } catch (error) {
+            summary.errors += 1;
+            logger.warn(`Level role sync failed for ${member.id} in guild ${guild.id}:`, error.message);
+        }
+    }
+}
+
 export async function reconcileLevelRoles(client, guildId = null) {
     const summary = {
         scannedGuilds: 0,
         prunedRewardEntries: 0,
         rolesReAwarded: 0,
         errors: 0,
+        levelsRaised: 0,
     };
 
     const guilds = guildId
@@ -51,6 +99,8 @@ export async function reconcileLevelRoles(client, guildId = null) {
         try {
             const cfg = await getLevelingConfig(client, guild.id);
             if (cfg.enabled === false) continue;
+
+            await syncConfigLevelRoles(client, guild, summary);
 
             const rewards = { ...(cfg.roleRewards || {}) };
             if (Object.keys(rewards).length === 0) continue;

@@ -205,12 +205,16 @@ export const botConfig = {
   // LEVELING (mirrors Arcane dashboard)
   // =========================
   leveling: {
-    // XP needed per level. "linear" | "exponential". maxLevel null = unlimited.
-    // "quadratic" = 5·L² + 50·L + 100 XP per level (gets harder every level, like MEE6).
-    // multiplier scales it: 1.5 = 50% more XP needed than the base curve.
+    // XP needed per level. maxLevel null = unlimited.
+    // "steps"     = base + step·L XP per level (each level a bit longer than the last).
+    //               base 363 / step 11 ≈ 70 messages to level 5, 150 to 10, 340 to 20, 840 to 40.
+    // "quadratic" = 5·L² + 50·L + 100 (× multiplier), "linear", "exponential" also available.
+    // multiplier scales any curve: 2 = twice as many messages.
     formula: {
-      curve: "quadratic",
-      multiplier: 1.5,
+      curve: "steps",
+      base: 363,
+      step: 11,
+      multiplier: 1,
       maxLevel: null,
     },
 
@@ -249,7 +253,10 @@ export const botConfig = {
       enabled: true,
       channel: "🎚️┃levels", // channel name or ID (ID is safest); null = same channel as the message
       message: "{earned:{user.mention} you are now level {user.level}. You earned the {name} role!}",
+      // Post the "Level-up!" image card.
       includeImage: true,
+      // Card background image URL. null = use the bot's banner (then the server banner).
+      backgroundImage: null,
     },
 
     // Roles given at levels. `role` = role name or role ID.
@@ -783,9 +790,10 @@ export function resolveRole(guild, nameOrId) {
 // Find a channel by ID or by name (ignores emoji/prefixes like "📗 | levels").
 export function resolveChannel(guild, nameOrId) {
   if (!guild || !nameOrId) return null;
-  const key = String(nameOrId).toLowerCase();
+  const raw = String(nameOrId).trim().replace(/^<#(\d+)>$/, "$1").replace(/^#/, "");
+  const key = raw.toLowerCase();
   return (
-    guild.channels.cache.get(String(nameOrId)) ||
+    guild.channels.cache.get(raw) ||
     guild.channels.cache.find((c) => c.name.toLowerCase() === key) ||
     guild.channels.cache.find((c) => c.name.toLowerCase().endsWith(key)) ||
     null
@@ -794,7 +802,10 @@ export function resolveChannel(guild, nameOrId) {
 
 // Total XP needed to go from `level` to `level + 1`.
 export function getXpForLevel(level) {
-  const { curve, multiplier } = botConfig.leveling.formula;
+  const { curve, multiplier = 1, base = 363, step = 11 } = botConfig.leveling.formula;
+  if (curve === "steps") {
+    return Math.floor((base + step * level) * multiplier);
+  }
   if (curve === "quadratic") {
     return Math.floor((5 * level * level + 50 * level + 100) * multiplier);
   }

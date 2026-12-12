@@ -6,6 +6,8 @@ import { logEvent, EVENT_TYPES } from '../loggingService.js';
 import { formatLogLine } from '../../utils/logging/logEmbeds.js';
 import { Mutex } from '../../utils/mutex.js';
 import { wrapServiceBoundary } from '../../utils/errorHandler.js';
+import { botConfig, resolveChannel, formatLevelUpMessage, syncLevelRoles } from '../../config/bot.js';
+import { createLevelUpCard } from './levelUpCard.js';
 
 /**
  * Award XP to a member. Returns null when XP is skipped (disabled/invalid amount).
@@ -48,8 +50,11 @@ export const addXp = wrapServiceBoundary(async function addXp(client, guild, mem
     }
 
     if (didLevelUp) {
-      if (config.announceLevelUp) {
-        await sendLevelUpAnnouncement(guild, member, levelData, config);
+      // Give the reward role for the new level and remove the old one (bot.js → leveling.roleRewards)
+      const earnedRole = await syncLevelRoles(member, levelData.level);
+
+      if (config.announceLevelUp !== false && botConfig.leveling.levelUp.enabled) {
+        await sendLevelUpAnnouncement(client, guild, member, levelData, config, earnedRole, initialLevel);
       }
 
       try {
@@ -109,29 +114,47 @@ async function awardRoleReward(guild, member, roleId, level) {
   }
 }
 
-async function sendLevelUpAnnouncement(guild, member, levelData, config) {
+async function sendLevelUpAnnouncement(client, guild, member, levelData, config, earnedRole = null, oldLevel = levelData.level - 1) {
   try {
-    const levelUpChannel = config.levelUpChannel
-      ? guild.channels.cache.get(config.levelUpChannel)
-      : guild.systemChannel;
+    // Priority: bot.js channel → channel saved with /level setup → server system channel
+    const levelUpChannel =
+      resolveChannel(guild, botConfig.leveling.levelUp.channel) ||
+      (config.levelUpChannel ? guild.channels.cache.get(config.levelUpChannel) : null) ||
+      guild.systemChannel;
 
     if (!levelUpChannel || !levelUpChannel.isTextBased()) {
       return;
     }
 
     const permissions = levelUpChannel.permissionsFor(guild.members.me);
-    if (!permissions || !permissions.has(['SendMessages', 'EmbedLinks'])) {
+    const withImage = botConfig.leveling.levelUp.includeImage !== false;
+    const needed = withImage ? ['SendMessages', 'AttachFiles'] : ['SendMessages'];
+    if (!permissions || !permissions.has(needed)) {
       logger.warn(`Missing permissions to send levelup message in ${levelUpChannel.id}`);
       return;
     }
 
-    const message = config.levelUpMessage
-      .replace(/{user}/g, member.toString())
-      .replace(/{level}/g, levelData.level)
-      .replace(/{xp}/g, levelData.xp)
-      .replace(/{xpNeeded}/g, getXpForLevel(levelData.level + 1));
+    const message = botConfig.leveling.levelUp.message
+      ? formatLevelUpMessage(member, levelData.level, levelData.totalXp, earnedRole)
+      : (config.levelUpMessage || '{user} has leveled up to level {level}!')
+          .replace(/{user}/g, member.toString())
+          .replace(/{level}/g, levelData.level)
+          .replace(/{xp}/g, levelData.xp)
+          .replace(/{xpNeeded}/g, getXpForLevel(levelData.level + 1));
 
-    await levelUpChannel.send(message).catch(error => {
+    // Arcane-style image card (bot banner background, avatar, "old • new" level, earned role)
+    const card = withImage
+      ? await createLevelUpCard(client, guild, member, oldLevel, levelData.level, earnedRole)
+      : null;
+
+    // Text can be empty for levels without a role (the {earned:...} tag) — the card still posts.
+    if (!message && !card) return;
+
+    await levelUpChannel.send({
+      content: message || undefined,
+      files: card ? [card] : [],
+      allowedMentions: { users: [member.id], roles: [] },
+    }).catch(error => {
       logger.error(`Failed to send level up message in channel ${levelUpChannel.id}:`, error);
     });
   } catch (error) {
