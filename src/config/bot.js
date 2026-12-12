@@ -24,7 +24,7 @@ export const botConfig = {
     activities: [
       {
         name: "Code Valecky", // required by Discord API, not shown in the client
-        state: "Code Valecky",     // this is what people actually see
+        state: "stalking",     // this is what people actually see
         type: 4,               // Custom (was 0 = "Playing Code Valecky")
       },
     ],
@@ -206,9 +206,11 @@ export const botConfig = {
   // =========================
   leveling: {
     // XP needed per level. "linear" | "exponential". maxLevel null = unlimited.
+    // "quadratic" = 5·L² + 50·L + 100 XP per level (gets harder every level, like MEE6).
+    // multiplier scales it: 1.5 = 50% more XP needed than the base curve.
     formula: {
-      curve: "linear",
-      multiplier: 1,
+      curve: "quadratic",
+      multiplier: 1.5,
       maxLevel: null,
     },
 
@@ -245,7 +247,7 @@ export const botConfig = {
     // {earned:...} is only shown when a role reward is earned; {name}/{mention} = the role.
     levelUp: {
       enabled: true,
-      channel: "levels", // channel name or ID; null = same channel as the message
+      channel: "🎚️┃levels", // channel name or ID (ID is safest); null = same channel as the message
       message: "{earned:{user.mention} you are now level {user.level}. You earned the {name} role!}",
       includeImage: true,
     },
@@ -256,14 +258,14 @@ export const botConfig = {
       stackRewards: false,
       maxRewards: 15,
       rewards: [
-        { level: 5, role: "Rem" },
-        { level: 10, role: "Ram" },
-        { level: 15, role: "Emilia" },
-        { level: 20, role: "Beatrice" },
-        { level: 25, role: "Meili" },
-        { level: 30, role: "Shaula" },
-        { level: 35, role: "Echidna" },
-        { level: 40, role: "Subaru" },
+        { level: 5, role: "Rem (LVL 5)" },
+        { level: 10, role: "Ram (LVL 10)" },
+        { level: 15, role: "Emilia (LVL 15)" },
+        { level: 20, role: "Beatrice (LVL 20)" },
+        { level: 25, role: "Meili (LVL 25)" },
+        { level: 30, role: "Shaula (LVL 30)" },
+        { level: 35, role: "Echidna (LVL 35)" },
+        { level: 40, role: "Subaru (LVL 40)" },
       ],
     },
 
@@ -793,10 +795,80 @@ export function resolveChannel(guild, nameOrId) {
 // Total XP needed to go from `level` to `level + 1`.
 export function getXpForLevel(level) {
   const { curve, multiplier } = botConfig.leveling.formula;
-  const base = 100 * multiplier;
-  return curve === "exponential"
-    ? Math.floor(base * Math.pow(1.5, level))
-    : Math.floor(base * (level + 1));
+  if (curve === "quadratic") {
+    return Math.floor((5 * level * level + 50 * level + 100) * multiplier);
+  }
+  if (curve === "exponential") {
+    return Math.floor(100 * multiplier * Math.pow(1.5, level));
+  }
+  return Math.floor(100 * multiplier * (level + 1)); // linear
+}
+
+// Total XP from level 0 to reach `level`.
+export function getTotalXpForLevel(level) {
+  let total = 0;
+  for (let l = 0; l < level; l++) total += getXpForLevel(l);
+  return total;
+}
+
+// Level for a given total XP.
+export function getLevelFromXp(totalXp) {
+  const max = botConfig.leveling.formula.maxLevel ?? Infinity;
+  let level = 0;
+  let xp = totalXp;
+  while (level < max && xp >= getXpForLevel(level)) {
+    xp -= getXpForLevel(level);
+    level++;
+  }
+  return level;
+}
+
+// Make a member's reward roles match their level.
+// - stackRewards false: keeps ONLY the highest reward role they qualify for.
+// - stackRewards true:  gives every reward role at or below their level.
+// - onlyAdd true: never removes roles (safe for members who earned roles elsewhere, e.g. Arcane).
+// Returns the newly added role (for the level-up message) or null.
+export async function syncLevelRoles(member, level, { onlyAdd = false } = {}) {
+  const { stackRewards, rewards } = botConfig.leveling.roleRewards;
+  const guild = member.guild;
+
+  const all = rewards
+    .map((r) => ({ level: r.level, role: resolveRole(guild, r.role) }))
+    .filter((r) => r.role)
+    .sort((a, b) => a.level - b.level);
+
+  const earned = all.filter((r) => r.level <= level);
+  const keep = stackRewards ? earned : earned.slice(-1);
+  const keepIds = new Set(keep.map((r) => r.role.id));
+
+  const toAdd = keep.filter((r) => !member.roles.cache.has(r.role.id)).map((r) => r.role);
+  const toRemove = onlyAdd
+    ? []
+    : all
+        .filter((r) => !keepIds.has(r.role.id) && member.roles.cache.has(r.role.id))
+        .map((r) => r.role);
+
+  try {
+    if (toRemove.length) await member.roles.remove(toRemove, "Level role sync");
+    if (toAdd.length) await member.roles.add(toAdd, "Level role sync");
+  } catch (err) {
+    logger.error(`Level role sync failed for ${member.user?.tag ?? member.id}:`, err);
+  }
+
+  return toAdd.length ? toAdd[toAdd.length - 1] : null;
+}
+
+// Sync every member in the server. `getLevel(userId)` = your DB lookup, returns a number.
+export async function syncAllLevelRoles(guild, getLevel, { onlyAdd = false } = {}) {
+  const members = await guild.members.fetch();
+  let count = 0;
+  for (const member of members.values()) {
+    if (member.user.bot) continue;
+    const level = (await getLevel(member.id)) ?? 0;
+    await syncLevelRoles(member, level, { onlyAdd });
+    count++;
+  }
+  return count;
 }
 
 // Random XP for one message (or per-word if mode = "per_word").
