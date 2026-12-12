@@ -1,5 +1,5 @@
 import { Events, EmbedBuilder, PermissionFlagsBits } from 'discord.js';
-import { getColor, botConfig } from '../config/bot.js';
+import { getColor, botConfig, applyAutoroles } from '../config/bot.js';
 import { getGuildConfig } from '../services/config/guildConfig.js';
 import { getWelcomeConfig } from '../utils/database.js';
 import { formatWelcomeMessage } from '../utils/welcome.js';
@@ -15,6 +15,12 @@ export default {
   async execute(member) {
     try {
         const { guild, user } = member;
+
+        // Autoroles from src/config/bot.js → autoroles.roles (e.g. "Trader"), like Carl-bot.
+        // Runs first so a welcome-message error can't stop it. Bots don't get it.
+        if (!user.bot) {
+            await applyAutoroles(member);
+        }
         
         const config = await getGuildConfig(member.client, guild.id);
         
