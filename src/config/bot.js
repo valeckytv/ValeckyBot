@@ -25,7 +25,7 @@ export const botConfig = {
       {
         name: "Code Valecky", // required by Discord API, not shown in the client
         state: "stalking",     // this is what people actually see
-        type: 0,               // Custom
+        type: 4,               // Custom (was 0 = "Playing Code Valecky")
       },
     ],
   },
@@ -93,7 +93,7 @@ export const botConfig = {
   embeds: {
     colors: {
       // Main brand colors.
-      primary: "#2717371",
+      primary: "#271737", // was "#2717371" (7 digits = invalid hex)
       secondary: "#FFFFFF",
 
       // Standard status colors for success/error/warning/info messages.
@@ -199,6 +199,127 @@ export const botConfig = {
     // Jail time after failed rob (milliseconds).
     // 3600000 = 1 hour.
     robFailJailTime: 3600000,
+  },
+
+  // =========================
+  // LEVELING (mirrors Arcane dashboard)
+  // =========================
+  leveling: {
+    // XP needed per level. "linear" | "exponential". maxLevel null = unlimited.
+    formula: {
+      curve: "linear",
+      multiplier: 1,
+      maxLevel: null,
+    },
+
+    // XP per message. mode: "random" (min–max per message) | "per_word".
+    messageXp: {
+      enabled: true,
+      mode: "random",
+      min: 15,
+      max: 40,
+      cooldown: 60, // seconds
+    },
+
+    // XP for time in voice channels (off, like Arcane).
+    voiceXp: {
+      enabled: false,
+      min: 15,
+      max: 40,
+      cooldown: 180,      // seconds
+      minimumMembers: 15, // members needed in the channel to earn
+      antiAfk: true,
+    },
+
+    // XP for reactions. awards: "giving" | "receiving" | "both".
+    reactionXp: {
+      enabled: true,
+      awards: "both",
+      min: 25,
+      max: 25,
+      cooldown: 300, // seconds
+    },
+
+    // Level-up announcement.
+    // Tags: {user.mention} {user.name} {user.level} {user.xp}
+    // {earned:...} is only shown when a role reward is earned; {name}/{mention} = the role.
+    levelUp: {
+      enabled: true,
+      channel: "levels", // channel name or ID; null = same channel as the message
+      message: "{earned:{user.mention} you are now level {user.level}. You earned the {name} role!}",
+      includeImage: true,
+    },
+
+    // Roles given at levels. `role` = role name or role ID.
+    // stackRewards false = remove the previous reward role when a new one is earned.
+    roleRewards: {
+      stackRewards: false,
+      maxRewards: 15,
+      rewards: [
+        { level: 5, role: "Rem" },
+        { level: 10, role: "Ram" },
+        { level: 15, role: "Emilia" },
+        { level: 20, role: "Beatrice" },
+        { level: 25, role: "Meili" },
+        { level: 30, role: "Shaula" },
+        { level: 35, role: "Echidna" },
+        { level: 40, role: "Subaru" },
+      ],
+    },
+
+    // Role given to #1 on the leaderboard (null = none). Refreshed daily.
+    firstPlaceRole: null,
+
+    // XP boosters. stack false = only the highest boost applies.
+    boosters: {
+      stack: true,
+      voteReward: true,
+      effort: {
+        enabled: true,
+        minWords: 30,      // message with at least this many words…
+        minImages: 3,      // …or this many images
+        boostPercent: 10,
+      },
+      roles: [
+        { role: "Server Booster", percent: 30 },
+      ],
+      channels: [
+        // { channel: "channel-name-or-id", percent: 10 },
+      ],
+    },
+
+    leaderboard: {
+      vanity: null,
+      // Reset level & XP when a member leaves.
+      autoResetOnLeave: false,
+    },
+
+    // Where XP can / can't be earned.
+    restrictions: {
+      // mode "blacklist" = no XP in listed channels; "whitelist" = XP only in listed channels.
+      channelMode: "blacklist",
+      channels: [],
+      noXpRoles: [],
+      threads: true,
+      forums: true,
+      textInVoice: true,
+      slashCommands: false,
+    },
+  },
+
+  // =========================
+  // AUTOROLES (mirrors Carl-bot)
+  // =========================
+  autoroles: {
+    // Roles given to every new member. Role name or ID.
+    roles: ["Trader"],
+
+    // Sticky roles: give members their old roles back when they rejoin.
+    stickyRoles: {
+      enabled: false,
+      // Roles never given back on rejoin.
+      blacklist: [],
+    },
   },
 
   // =========================
@@ -454,6 +575,7 @@ export const botConfig = {
     moderation: true,
     logging: true,
     welcome: true,
+    autoroles: true,
 
     // Community engagement systems.
     tickets: true,
@@ -639,6 +761,139 @@ export function getColor(path, fallback = "#99AAB5") {
     return parseInt(result.replace("#", ""), 16);
   }
   return result;
+}
+
+// =========================
+// LEVELING / AUTOROLE HELPERS
+// =========================
+
+// Find a role by ID or by name (case-insensitive).
+export function resolveRole(guild, nameOrId) {
+  if (!guild || !nameOrId) return null;
+  const key = String(nameOrId);
+  return (
+    guild.roles.cache.get(key) ||
+    guild.roles.cache.find((r) => r.name.toLowerCase() === key.toLowerCase()) ||
+    null
+  );
+}
+
+// Find a channel by ID or by name (ignores emoji/prefixes like "📗 | levels").
+export function resolveChannel(guild, nameOrId) {
+  if (!guild || !nameOrId) return null;
+  const key = String(nameOrId).toLowerCase();
+  return (
+    guild.channels.cache.get(String(nameOrId)) ||
+    guild.channels.cache.find((c) => c.name.toLowerCase() === key) ||
+    guild.channels.cache.find((c) => c.name.toLowerCase().endsWith(key)) ||
+    null
+  );
+}
+
+// Total XP needed to go from `level` to `level + 1`.
+export function getXpForLevel(level) {
+  const { curve, multiplier } = botConfig.leveling.formula;
+  const base = 100 * multiplier;
+  return curve === "exponential"
+    ? Math.floor(base * Math.pow(1.5, level))
+    : Math.floor(base * (level + 1));
+}
+
+// Random XP for one message (or per-word if mode = "per_word").
+export function rollMessageXp(content = "") {
+  const { mode, min, max } = botConfig.leveling.messageXp;
+  if (mode === "per_word") {
+    return content.trim().split(/\s+/).filter(Boolean).length * min;
+  }
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
+
+// Total boost percentage for a member in a channel for a given message.
+export function getXpBoostPercent(member, channel, message) {
+  const b = botConfig.leveling.boosters;
+  const boosts = [];
+
+  for (const { role, percent } of b.roles) {
+    const r = resolveRole(member.guild, role);
+    if (r && member.roles.cache.has(r.id)) boosts.push(percent);
+  }
+  for (const { channel: ch, percent } of b.channels) {
+    const c = resolveChannel(member.guild, ch);
+    if (c && channel && c.id === channel.id) boosts.push(percent);
+  }
+  if (b.effort.enabled && message) {
+    const words = (message.content || "").trim().split(/\s+/).filter(Boolean).length;
+    const images = [...message.attachments.values()].filter((a) =>
+      a.contentType?.startsWith("image/"),
+    ).length;
+    if (words >= b.effort.minWords || images >= b.effort.minImages) {
+      boosts.push(b.effort.boostPercent);
+    }
+  }
+
+  if (!boosts.length) return 0;
+  return b.stack ? boosts.reduce((a, c) => a + c, 0) : Math.max(...boosts);
+}
+
+// Can this member earn XP in this channel?
+export function canEarnXp(member, channel, { isSlashCommand = false } = {}) {
+  const r = botConfig.leveling.restrictions;
+  if (isSlashCommand && !r.slashCommands) return false;
+
+  if (channel?.isThread?.()) {
+    const parent = channel.parent;
+    if (parent?.type === 15 /* GuildForum */) {
+      if (!r.forums) return false;
+    } else if (!r.threads) return false;
+  }
+  if (channel?.type === 2 /* GuildVoice */ && !r.textInVoice) return false;
+
+  const listed = r.channels.some((c) => resolveChannel(member.guild, c)?.id === channel?.id);
+  if (r.channelMode === "blacklist" && listed) return false;
+  if (r.channelMode === "whitelist" && !listed) return false;
+
+  for (const role of r.noXpRoles) {
+    const found = resolveRole(member.guild, role);
+    if (found && member.roles.cache.has(found.id)) return false;
+  }
+  return true;
+}
+
+// Role reward for exactly this level (or null).
+export function getRoleRewardForLevel(level) {
+  return botConfig.leveling.roleRewards.rewards.find((r) => r.level === level) || null;
+}
+
+// Build the level-up text with Arcane-style tags. Returns "" if nothing to send.
+export function formatLevelUpMessage(member, level, xp, earnedRole = null) {
+  let text = botConfig.leveling.levelUp.message;
+
+  // {earned:...} block: keep its inside only if a role was earned.
+  text = text.replace(/\{earned:((?:[^{}]|\{[^{}]*\})*)\}/g, (_, inner) =>
+    earnedRole ? inner : "",
+  );
+
+  return text
+    .replace(/\{user\.mention\}/g, `<@${member.id}>`)
+    .replace(/\{user\.name\}/g, member.displayName)
+    .replace(/\{user\.level\}/g, String(level))
+    .replace(/\{user\.xp\}/g, String(xp))
+    .replace(/\{name\}/g, earnedRole?.name ?? "")
+    .replace(/\{mention\}/g, earnedRole ? `<@&${earnedRole.id}>` : "")
+    .trim();
+}
+
+// Give autoroles to a new member (call from guildMemberAdd).
+export async function applyAutoroles(member) {
+  if (!isFeatureEnabled("autoroles")) return;
+  const roles = botConfig.autoroles.roles
+    .map((r) => resolveRole(member.guild, r))
+    .filter(Boolean);
+  if (roles.length) {
+    await member.roles.add(roles, "Autorole").catch((err) =>
+      logger.error("Autorole failed:", err),
+    );
+  }
 }
 
 export function getRandomColor() {
