@@ -1,9 +1,9 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
-import { Collection } from 'discord.js';
+import { Collection, PermissionFlagsBits } from 'discord.js';
 import { logger } from '../../utils/logger.js';
-import botConfig from '../../config/bot.js';
+import botConfig, { isCommandAvailable } from '../../config/bot.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,6 +30,27 @@ if (subOption.type === 1) {
     }
     
     return subcommands;
+}
+
+// Permission levels from src/config/bot.js → commands.permissions
+const PERMISSION_LEVELS = {
+    everyone: null,
+    staff: PermissionFlagsBits.ManageMessages,
+    mod: PermissionFlagsBits.ModerateMembers,
+    admin: PermissionFlagsBits.ManageGuild,
+    owner: PermissionFlagsBits.Administrator,
+};
+
+function applyPermissionOverride(command) {
+    const level = botConfig.commands?.permissions?.[command.data.name];
+    if (!level) return;
+    if (!(level in PERMISSION_LEVELS)) {
+        logger.warn(`Unknown permission level "${level}" for /${command.data.name} in bot.js`);
+        return;
+    }
+    if (typeof command.data.setDefaultMemberPermissions === 'function') {
+        command.data.setDefaultMemberPermissions(PERMISSION_LEVELS[level]);
+    }
 }
 
 async function getAllFiles(directory, fileList = []) {
@@ -76,6 +97,14 @@ export async function loadCommands(client) {
                 continue;
             }
             
+            // Skip commands switched off in src/config/bot.js (features / commands.disabled)
+            if (!isCommandAvailable(command.data.name, category)) {
+                logger.info(`Skipping disabled command: ${command.data.name} (${category})`);
+                continue;
+            }
+
+            applyPermissionOverride(command);
+
             command.category = category;
             command.filePath = normalizedPath;
             

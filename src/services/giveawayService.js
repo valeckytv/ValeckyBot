@@ -134,31 +134,30 @@ export function validateWinnerCount(winnerCount) {
 
 export function createGiveawayEmbed(giveaway, status, winners = []) {
     try {
-        const statusEmoji = status === 'ended' ? '🎉' : status === 'reroll' ? '🔄' : '🎉';
+        // GiveawayBot-style layout (colors in src/config/bot.js → giveaways.style)
+        const style = GIVEAWAY_CONFIG.style ?? {};
         const isEnded = status === 'ended' || status === 'reroll';
-        const color = isEnded ? getColor('giveaway.ended') : getColor('giveaway.active');
-        
-        const embed = new EmbedBuilder()
-            .setTitle(`${statusEmoji} ${giveaway.prize}`)
-            .setDescription('React with the button below to enter!')
-            .setColor(color)
-            .addFields(
-                { name: '👤 Hosted by', value: `<@${giveaway.hostId}>`, inline: true },
-                { name: '🏆 Winners', value: giveaway.winnerCount.toString(), inline: true },
-                { name: '👥 Entries', value: giveaway.participants?.length?.toString() || '0', inline: true }
-            );
+        const color = getColor(isEnded ? (style.endedColor || '#2B2D31') : (style.color || '#5865F2'));
+        const endTime = Number(giveaway.endsAt || giveaway.endTime) || Date.now();
+        const unix = Math.floor(endTime / 1000);
+        const entries = giveaway.participants?.length || 0;
 
+        const lines = [
+            `${isEnded ? 'Ended' : 'Ends'}: <t:${unix}:R> (<t:${unix}:F>)`,
+            `Hosted by: <@${giveaway.hostId}>`,
+            `Entries: **${entries}**`,
+        ];
         if (isEnded) {
-            const winnerDisplay = winners.length > 0 
-                ? winners.map(id => `<@${id}>`).join(', ')
-                : 'No valid entries';
-            embed.addFields({ name: '🎯 Winners', value: winnerDisplay, inline: false });
+            lines.push(`Winners: ${winners.length > 0 ? winners.map(id => `<@${id}>`).join(', ') : 'No valid entries'}`);
         } else {
-            const endTime = giveaway.endsAt || giveaway.endTime;
-            embed.addFields({ name: '⏰ Ends', value: `<t:${Math.floor(endTime / 1000)}:R>`, inline: false });
+            lines.push(`Winners: **${giveaway.winnerCount}**`);
         }
 
-        embed.setTimestamp();
+        const embed = new EmbedBuilder()
+            .setTitle(String(giveaway.prize))
+            .setDescription(lines.join('\n'))
+            .setColor(color)
+            .setTimestamp(endTime);
         
         return embed;
     } catch (error) {
@@ -193,14 +192,10 @@ export function createGiveawayButtons(ended = false) {
             row.addComponents(
                 new ButtonBuilder()
                     .setCustomId('giveaway_join')
-                    .setLabel('🎉 Join')
+                    .setEmoji(GIVEAWAY_CONFIG.style?.joinEmoji || '🎉')
                     .setStyle(ButtonStyle.Primary)
-                    .setDisabled(false),
-                new ButtonBuilder()
-                    .setCustomId('giveaway_end')
-                    .setLabel('🛑 End')
-                    .setStyle(ButtonStyle.Danger)
                     .setDisabled(false)
+                // End early with /gend (no public End button, like GiveawayBot)
             );
         }
 

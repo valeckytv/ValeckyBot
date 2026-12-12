@@ -1,4 +1,5 @@
 import { getColor } from '../../../config/bot.js';
+import { buildTicketPanelEmbed, buildTicketPanelButtons } from '../../../services/ticketPanelStyle.js';
 import {
     ActionRowBuilder,
     StringSelectMenuBuilder,
@@ -79,21 +80,12 @@ async function persistPanelMessageId(client, guildId, guildConfig, messageId) {
     }
 }
 
-function buildPanelEmbed(config) {
-    return new EmbedBuilder()
-        .setTitle('Support Tickets')
-        .setDescription(config.ticketPanelMessage || 'Click the button below to create a support ticket.')
-        .setColor(getColor('info'));
+function buildPanelEmbed(config, client = null) {
+    return buildTicketPanelEmbed(config, client);
 }
 
 function buildPanelButtonRow(config) {
-    return new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-            .setCustomId('create_ticket')
-            .setLabel(config.ticketButtonLabel || 'Create Ticket')
-            .setStyle(ButtonStyle.Primary)
-            .setEmoji('📩'),
-    );
+    return buildTicketPanelButtons(config);
 }
 
 async function repostTicketPanel(client, guild, guildConfig, guildId) {
@@ -107,7 +99,7 @@ async function repostTicketPanel(client, guild, guildConfig, guildId) {
     }
 
     const sentPanel = await channel.send({
-        embeds: [buildPanelEmbed(guildConfig)],
+        embeds: [buildPanelEmbed(guildConfig, client)],
         components: [buildPanelButtonRow(guildConfig)],
     });
 
@@ -245,7 +237,7 @@ async function updateLivePanel(client, guild, config, guildId) {
         if (!panelStatus.exists || !panelStatus.message) return false;
 
         await panelStatus.message.edit({
-            embeds: [buildPanelEmbed(config)],
+            embeds: [buildPanelEmbed(config, client)],
             components: [buildPanelButtonRow(config)],
         });
         return true;

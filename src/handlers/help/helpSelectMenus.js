@@ -144,6 +144,7 @@ async function createCategoryCommandsMenu(category, client) {
                     commandData.name === "commandlist"
                 )
                     continue;
+                if (client?.commands && !client.commands.has(commandData.name)) continue;
 
                 categoryCommands.push(...buildHelpEntries(command, categoryName));
             }
@@ -273,6 +274,7 @@ export async function createAllCommandsMenu(page = 1, client) {
                         commandData.name === "commandlist"
                     )
                         continue;
+                    if (client?.commands && !client.commands.has(commandData.name)) continue;
 
                     const categoryName = formatCategoryName(category);
 

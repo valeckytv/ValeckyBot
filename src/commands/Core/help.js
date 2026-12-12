@@ -56,6 +56,11 @@ export async function createInitialHelpMenu(client) {
     )
         .filter((dirent) => dirent.isDirectory())
         .map((dirent) => dirent.name)
+        // Hide categories with no enabled commands (e.g. Economy when it's switched off)
+        .filter((category) =>
+            !client?.commands ||
+            [...client.commands.values()].some((cmd) => cmd.category === category)
+        )
         .sort();
 
     const options = [

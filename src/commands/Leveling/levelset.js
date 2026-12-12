@@ -4,6 +4,7 @@ import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
 import { checkUserPermissions } from '../../utils/permissionGuard.js';
 import { setUserLevel, getLevelingConfig } from '../../services/leveling/leveling.js';
 import { createEmbed } from '../../utils/embeds.js';
+import { syncLevelRoles } from '../../config/bot.js';
 
 import { InteractionHelper } from '../../utils/interactionHelper.js';
 export default {
@@ -63,6 +64,8 @@ export default {
     }
 
     const userData = await setUserLevel(client, interaction.guildId, targetUser.id, newLevel);
+    // Give/remove the (LVL X) roles so they match the new level
+    await syncLevelRoles(member, newLevel);
 
     await InteractionHelper.safeEditReply(interaction, {
       embeds: [

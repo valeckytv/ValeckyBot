@@ -53,6 +53,51 @@ export const botConfig = {
     // Command prefix for text-based commands (e.g., "!" for "!ping").
     // Supports both slash commands and prefix commands.
     prefix: process.env.PREFIX || "!",
+
+    // Single commands removed from the bot (not registered on Discord, hidden from /help).
+    // Remove a name from this list to bring the command back.
+    disabled: [
+      // Tools
+      "baseconvert", "calculate", "generatepassword", "hexcolor",
+      "randomuser", "shorten", "time", "unixtime",
+      // Utility
+      "weather", "firstmsg", "todo",
+      // Info (only /help and /commands kept)
+      "ping", "stats", "uptime", "support",
+      "serverinfo", "userinfo", "avatar", "report", "wipedata",
+    ],
+
+    // Who can see/use each command in the / menu.
+    //   "everyone" | "staff" (Manage Messages) | "mod" (Moderate Members)
+    //   "admin" (Manage Server) | "owner" (Administrator)
+    // Commands not listed keep their built-in permission
+    // (moderation = mod perms, setup commands = Manage Server).
+    // Server admins can still fine-tune this in Server Settings → Integrations → your bot.
+    permissions: {
+      // Members
+      help: "everyone",
+      rank: "everyone",
+      leaderboard: "everyone",
+      apply: "everyone",
+      birthday: "everyone",
+      verify: "everyone",
+
+      // Staff only
+      claim: "staff",
+      close: "staff",
+      priority: "staff",
+      poll: "staff",
+      countdown: "staff",
+      embedbuilder: "staff",
+      say: "staff",
+      dm: "mod",
+
+      // Admins only
+      commands: "admin",
+      verification: "admin",
+      massban: "owner",
+      masskick: "owner",
+    },
   },
 
   // =========================
@@ -386,6 +431,18 @@ export const botConfig = {
 
     // Channel ID where ticket logs are sent.
     logChannel: null,
+
+    // Look of the ticket panel (like Ticket Tool).
+    panel: {
+      title: "Ticket Opener",
+      message: "To create a ticket use the Create ticket button",
+      buttonLabel: "Create ticket",
+      buttonEmoji: "📩",
+      buttonStyle: "grey", // "grey" | "blurple" | "green" | "red"
+      color: "#57F287",    // green bar on the left
+      // Footer text. undefined = "<bot name> - Ticketing without clutter", null = no footer.
+      footer: undefined,
+    },
   },
 
   // =========================
@@ -411,6 +468,13 @@ export const botConfig = {
 
     // Role IDs that bypass giveaway restrictions.
     bypassRoles: [],
+
+    // Look of the giveaway message (like GiveawayBot).
+    style: {
+      color: "#5865F2",      // left bar while running
+      endedColor: "#2B2D31", // left bar once ended
+      joinEmoji: "🎉",
+    },
   },
 
   // =========================
@@ -579,7 +643,7 @@ export const botConfig = {
   // Set any feature to `false` to disable it globally.
   features: {
     // Core systems.
-    economy: true,
+    economy: false, // cash: balance, daily, work, gamble, rob, shop…
     leveling: true,
     moderation: true,
     logging: true,
@@ -599,12 +663,12 @@ export const botConfig = {
 
     // Utility/quality-of-life modules.
     voice: true,
-    search: true,
+    search: false, // Google/web search
     tools: true,
     utility: true,
     community: true,
-    fun: true,
-    music: true,
+    fun: false,    // count, fight, flip, roll
+    music: false,
   },
 };
 
@@ -723,6 +787,13 @@ export function isFeatureEnabled(featureKey) {
   }
 
   return botConfig.features?.[featureKey] !== false;
+}
+
+// Is this command switched on? (its category feature is on AND it isn't in commands.disabled)
+export function isCommandAvailable(commandName, category) {
+  if (!isCommandCategoryEnabled(category)) return false;
+  const disabled = (botConfig.commands?.disabled ?? []).map((n) => String(n).toLowerCase());
+  return !disabled.includes(String(commandName).toLowerCase());
 }
 
 export function isCommandCategoryEnabled(category) {

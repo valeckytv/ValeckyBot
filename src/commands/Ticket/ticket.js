@@ -1,4 +1,5 @@
 import { getColor } from '../../config/bot.js';
+import { buildTicketPanelEmbed, buildTicketPanelButtons } from '../../services/ticketPanelStyle.js';
 import { SlashCommandBuilder, PermissionFlagsBits, PermissionsBitField, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'discord.js';
 import { createEmbed, successEmbed, infoEmbed, warningEmbed } from '../../utils/embeds.js';
 import { getGuildConfig, setGuildConfig } from '../../services/config/guildConfig.js';
@@ -136,19 +137,10 @@ const panelMessage = interaction.options.getString("panel_message") || "Click th
             const maxTicketsPerUser = interaction.options.getInteger("max_tickets_per_user") || 3;
 const dmOnClose = interaction.options.getBoolean("dm_on_close") !== false;
 
-            const setupEmbed = createEmbed({ 
-                title: "Support Tickets", 
-description: panelMessage,
-                color: getColor('info')
-            });
-
-            const ticketButton = new ActionRowBuilder().addComponents(
-                new ButtonBuilder()
-                    .setCustomId("create_ticket")
-.setLabel(buttonLabel)
-                    .setStyle(ButtonStyle.Primary)
-                    .setEmoji("📩"),
-            );
+            const panelText = interaction.options.getString("panel_message") ? panelMessage : null;
+            const panelLabel = interaction.options.getString("button_label") ? buttonLabel : null;
+            const setupEmbed = buildTicketPanelEmbed({ ticketPanelMessage: panelText }, client);
+            const ticketButton = buildTicketPanelButtons({ ticketButtonLabel: panelLabel });
 
             try {
                 const sentPanel = await panelChannel.send({
