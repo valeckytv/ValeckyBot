@@ -318,6 +318,8 @@ export const botConfig = {
         { level: 30, role: "Shaula (LVL 30)" },
         { level: 35, role: "Echidna (LVL 35)" },
         { level: 40, role: "Subaru (LVL 40)" },
+        { level: 50, role: "Reinhard (LVL 50)" },
+        { level: 60, role: "Satella (LVL 60)" },
       ],
     },
 
