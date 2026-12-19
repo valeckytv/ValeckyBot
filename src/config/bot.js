@@ -257,8 +257,8 @@ export const botConfig = {
     // multiplier scales any curve: 2 = twice as many messages.
     formula: {
       curve: "steps",
-      base: 363,
-      step: 11,
+      base: 150,
+      step: 22,,
       multiplier: 1,
       maxLevel: null,
     },
