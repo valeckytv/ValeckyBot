@@ -258,7 +258,7 @@ export const botConfig = {
     formula: {
       curve: "steps",
       base: 150,
-      step: 22,,
+      step: 22,
       multiplier: 1,
       maxLevel: null,
     },
@@ -269,7 +269,7 @@ export const botConfig = {
       mode: "random",
       min: 15,
       max: 40,
-      cooldown: 60, // seconds
+      cooldown: 15, // seconds
     },
 
     // XP for time in voice channels (off, like Arcane).
